@@ -4,6 +4,9 @@ import { prisma } from '../lib/prisma';
 import { forbidden, unauthorized } from '../lib/errors';
 import { rolePermissionCache } from './auth';
 
+let permissionsLoaded = false;
+let permissionsLoadPromise: Promise<void> | null = null;
+
 /**
  * Load every role's permission set into memory once at boot. Cheap to keep in
  * process; invalidate by restarting or calling reloadPermissions() after an
@@ -20,6 +23,22 @@ export async function reloadPermissions() {
       new Set(role.permissions.map((rp) => rp.permission.key)),
     );
   }
+  permissionsLoaded = true;
+}
+
+/**
+ * Ensure permissions are loaded once per serverless cold start (single-flight).
+ * Resets on failure so subsequent requests can recover from transient DB errors.
+ */
+export async function ensurePermissionsLoaded() {
+  if (permissionsLoaded) return;
+  if (!permissionsLoadPromise) {
+    permissionsLoadPromise = reloadPermissions().catch((err) => {
+      permissionsLoadPromise = null;
+      throw err;
+    });
+  }
+  await permissionsLoadPromise;
 }
 
 /** Require one of the given permission keys (SUPER_ADMIN bypasses). */

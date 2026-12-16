@@ -39,11 +39,34 @@ const schema = z.object({
 });
 
 const parsed = schema.safeParse(process.env);
+export const envConfigError: Record<string, string[] | undefined> | null = parsed.success
+  ? null
+  : parsed.error.flatten().fieldErrors;
+
 if (!parsed.success) {
   // eslint-disable-next-line no-console
-  console.error('❌ Invalid environment configuration:', parsed.error.flatten().fieldErrors);
-  process.exit(1);
+  console.error('❌ Invalid environment configuration:', envConfigError);
+  if (!process.env.VERCEL) {
+    process.exit(1);
+  }
 }
 
-export const env = parsed.data;
+// On Vercel, defer failing to request handlers (HTTP 503) instead of
+// terminating the process at import time with an opaque FUNCTION_INVOCATION_FAILED.
+const fallbackParsed = parsed.success
+  ? parsed.data
+  : schema.parse({
+      ...process.env,
+      DATABASE_URL: process.env.DATABASE_URL || 'postgresql://invalid:invalid@localhost:5432/invalid',
+      JWT_ACCESS_SECRET:
+        process.env.JWT_ACCESS_SECRET && process.env.JWT_ACCESS_SECRET.length >= 8
+          ? process.env.JWT_ACCESS_SECRET
+          : 'invalid_vercel_placeholder_secret',
+      JWT_REFRESH_SECRET:
+        process.env.JWT_REFRESH_SECRET && process.env.JWT_REFRESH_SECRET.length >= 8
+          ? process.env.JWT_REFRESH_SECRET
+          : 'invalid_vercel_placeholder_secret',
+    });
+
+export const env = fallbackParsed;
 export const corsOrigins = env.CORS_ORIGINS.split(',').map((s) => s.trim());

@@ -10,3 +10,5 @@ coverage/
 backend/prisma/*.db
 backend/.pgtest-data/
 *.tsbuildinfo
+.vercel
+.env*

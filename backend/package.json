@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "dev:db": "node scripts/dev-db.mjs",
+    "postinstall": "prisma generate",
     "build": "prisma generate && tsc -p tsconfig.json",
     "start": "node dist/src/index.js",
     "seed": "ts-node --transpile-only prisma/seed.ts",

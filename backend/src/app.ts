@@ -6,11 +6,13 @@ import rateLimit from 'express-rate-limit';
 import pinoHttp from 'pino-http';
 import swaggerUi from 'swagger-ui-express';
 
-import { corsOrigins } from './config/env';
+import { corsOrigins, envConfigError } from './config/env';
 import { logger } from './lib/logger';
 import { installBigIntJson } from './lib/serialize';
+import { asyncHandler } from './middleware/async';
 import { authenticate } from './middleware/auth';
 import { errorHandler, notFoundHandler } from './middleware/error';
+import { ensurePermissionsLoaded } from './middleware/rbac';
 import { openapiDocument } from './openapi';
 
 import authRoutes from './modules/auth.routes';
@@ -46,18 +48,60 @@ export function createApp() {
   // Rate limit auth + public surface.
   const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 50, standardHeaders: true });
 
-  app.get('/health', (_req, res) => res.json({ status: 'ok' }));
+  app.get('/', (_req, res) => {
+    if (envConfigError) {
+      return res.status(503).json({
+        status: 'error',
+        code: 'CONFIGURATION_ERROR',
+        message: 'Server environment configuration is incomplete.',
+        invalidFields: Object.keys(envConfigError),
+      });
+    }
+    res.json({
+      name: 'Reality CRM API',
+      status: 'ok',
+      health: '/health',
+      docs: '/api/docs',
+    });
+  });
+  app.get('/favicon.ico', (_req, res) => res.status(204).end());
+  app.get('/health', (_req, res) => {
+    if (envConfigError) {
+      return res.status(503).json({
+        status: 'error',
+        code: 'CONFIGURATION_ERROR',
+        invalidFields: Object.keys(envConfigError),
+      });
+    }
+    res.json({ status: 'ok' });
+  });
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openapiDocument));
 
+  // Guard API routes against missing env config and lazily warm RBAC cache on serverless cold starts.
+  const ensureBackendReady = asyncHandler(async (_req, res, next) => {
+    if (envConfigError) {
+      return res.status(503).json({
+        error: {
+          code: 'CONFIGURATION_ERROR',
+          message: 'Server environment configuration is incomplete.',
+          invalidFields: Object.keys(envConfigError),
+        },
+      });
+    }
+    await ensurePermissionsLoaded();
+    next();
+  });
+
   // Public auth routes (rate-limited).
-  app.use('/api/auth', authLimiter, authRoutes);
+  app.use('/api/auth', authLimiter, ensureBackendReady, authRoutes);
 
   // Server-to-server partner intake (broker portal). Gated by API key inside
   // the router, so it sits outside the JWT-authenticated router below.
-  app.use('/api/partner', partnerRoutes);
+  app.use('/api/partner', ensureBackendReady, partnerRoutes);
 
   // Everything below requires a valid access token.
   const api = express.Router();
+  api.use(ensureBackendReady);
   api.use(authenticate);
 
   api.use('/campaigns', campaignRoutes);
@@ -84,3 +128,6 @@ export function createApp() {
   app.use(errorHandler);
   return app;
 }
+
+const app = createApp();
+export default app;

@@ -1,0 +1,9 @@
+**/node_modules
+**/.env
+**/.env.*
+**/dist
+**/.pgtest-data
+**/coverage
+.vercel
+.git
+frontend

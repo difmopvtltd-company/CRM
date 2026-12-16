@@ -1,6 +1,6 @@
 import pino, { Logger } from 'pino';
 
-const isDev = process.env.NODE_ENV !== 'production';
+const isDev = process.env.NODE_ENV !== 'production' && !process.env.VERCEL;
 
 // In dev we prefer pretty output, but pino-pretty runs in a transport worker
 // whose module resolution can fail in some runtimes. Fall back to plain JSON
